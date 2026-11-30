@@ -26,9 +26,14 @@ jobs:
             echo 'Missing scheduler configuration'
             exit 1
           fi
+          source=$(mktemp)
+          trap 'rm -f "$source"' EXIT
+          curl --fail --silent --show-error --proto '=https' --max-time 18 --max-filesize 524288 \
+            --output "$source" 'https://price.cetizen.com/price.php'
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
             --proto '=https' --max-time 25 --retry 2 --retry-max-time 55 \
-            --request POST --header "Authorization: Bearer $REFRESH_TOKEN" "$REFRESH_URL")
+            --request POST --header "Authorization: Bearer $REFRESH_TOKEN" \
+            --data-binary "@$source" "$REFRESH_URL")
           if [ "$status" != 200 ]; then
             echo "Refresh failed with HTTP $status"
             exit 1
