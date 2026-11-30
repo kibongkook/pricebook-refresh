@@ -1,0 +1,49 @@
+name: Daily HTTP refresh
+
+on:
+  schedule:
+    - cron: '17 20 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Run scheduled refresh
+        env:
+          REFRESH_URL: ${{ secrets.REFRESH_URL }}
+          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
+        run: |
+          if [ -z "$REFRESH_URL" ] || [ -z "$REFRESH_TOKEN" ]; then
+            echo 'Missing scheduler configuration'
+            exit 1
+          fi
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --proto '=https' --max-time 25 --retry 2 --retry-max-time 55 \
+            --request POST --header "Authorization: Bearer $REFRESH_TOKEN" "$REFRESH_URL")
+          if [ "$status" != 200 ]; then
+            echo "Refresh failed with HTTP $status"
+            exit 1
+          fi
+          echo 'Refresh accepted'
+      - name: Record monthly scheduler activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%d)" != '01' ]; then exit 0; fi
+          endpoint="repos/$GITHUB_REPOSITORY/contents/last-active-month.txt"
+          sha=$(gh api "$endpoint" --jq .sha)
+          month=$(date -u +%Y-%m)
+          current=$(gh api "$endpoint" --jq .content | base64 -d)
+          if [ "$month" = "$current" ]; then exit 0; fi
+          content=$(printf '%s\n' "$month" | base64 -w 0)
+          gh api --method PUT "$endpoint" -f message='Record scheduler activity' \
+            -f content="$content" -f sha="$sha" --silent
