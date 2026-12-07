@@ -1,0 +1,38 @@
+name: Scheduled local directory refresh
+on:
+  schedule:
+    # Korea 05:45, 10:45, 14:45, 17:15 for the bakery catalog.
+    - cron: '45 20,1,5 * * *'
+    - cron: '15 8 * * *'
+    # Korea 08:15 for food-support opening hours.
+    - cron: '15 23 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: local-directory-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Refresh public directories
+        env:
+          REFRESH_URL: ${{ secrets.REFRESH_URL }}
+          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -eu
+          case "$REFRESH_URL" in
+            https://*/api/refresh-prices) ;;
+            *) echo 'Missing refresh configuration'; exit 1;;
+          esac
+          test -n "$REFRESH_TOKEN"
+          type=bakery
+          if [ "$SCHEDULE" = '15 23 * * *' ]; then type=giveaway; fi
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then type=all; fi
+          curl --fail-with-body --silent --show-error --proto '=https' --max-time 35 \
+            --request POST --header "Authorization: Bearer $REFRESH_TOKEN" \
+            "${REFRESH_URL%/api/refresh-prices}/api/refresh-local?type=$type"
