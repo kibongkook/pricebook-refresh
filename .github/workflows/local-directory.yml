@@ -33,6 +33,14 @@ jobs:
           type=bakery
           if [ "$SCHEDULE" = '15 23 * * *' ]; then type=giveaway; fi
           if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then type=all; fi
+          args=()
+          if [ "$type" != bakery ]; then
+            payload=$(mktemp)
+            trap 'unlink "$payload"' EXIT
+            curl --fail --silent --show-error --proto '=https' --max-time 20 --max-filesize 2097152 \
+              --output "$payload" 'https://www.foodbank1377.org/introduce/foodbankGngvMap.do?rowCount=500'
+            args+=(--data-binary "@$payload")
+          fi
           curl --fail-with-body --silent --show-error --proto '=https' --max-time 35 \
             --request POST --header "Authorization: Bearer $REFRESH_TOKEN" \
-            "${REFRESH_URL%/api/refresh-prices}/api/refresh-local?type=$type"
+            "${args[@]}" "${REFRESH_URL%/api/refresh-prices}/api/refresh-local?type=$type"
