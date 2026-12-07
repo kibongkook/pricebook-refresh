@@ -1,0 +1,39 @@
+name: Public resale price refresh
+on:
+  schedule:
+    - cron: '27 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: resale-public-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check KREAM public product page
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          page=$(mktemp)
+          trap 'unlink "$page"' EXIT
+          if curl -fsSL --max-time 12 --output "$page" 'https://kream.co.kr/products/193804'; then
+            if grep -q '체결 거래' "$page"; then echo 'KREAM public trade label visible'; else echo 'KREAM page lacks a trade label'; fi
+          else
+            echo 'KREAM public product page unavailable from the runner'
+          fi
+      - name: Refresh Global Bunjang public asking prices
+        env:
+          REFRESH_URL: ${{ secrets.REFRESH_URL }}
+          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
+        run: |
+          set -eu
+          case "$REFRESH_URL" in
+            https://*/api/refresh-prices) ;;
+            *) echo 'Missing refresh configuration'; exit 1;;
+          esac
+          test -n "$REFRESH_TOKEN"
+          curl --fail-with-body --silent --show-error --proto '=https' --max-time 30 \
+            --request POST --header "Authorization: Bearer $REFRESH_TOKEN" \
+            "${REFRESH_URL%/api/refresh-prices}/api/refresh-local?type=bunjang"
