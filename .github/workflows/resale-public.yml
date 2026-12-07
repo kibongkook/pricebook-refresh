@@ -13,16 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Check KREAM public product page
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          page=$(mktemp)
-          trap 'unlink "$page"' EXIT
-          if curl -fsSL --max-time 12 --output "$page" 'https://kream.co.kr/products/193804'; then
-            if grep -q '체결 거래' "$page"; then echo 'KREAM public trade label visible'; else echo 'KREAM page lacks a trade label'; fi
-          else
-            echo 'KREAM public product page unavailable from the runner'
-          fi
       - name: Refresh Global Bunjang public asking prices
         env:
           REFRESH_URL: ${{ secrets.REFRESH_URL }}
@@ -34,6 +24,21 @@ jobs:
             *) echo 'Missing refresh configuration'; exit 1;;
           esac
           test -n "$REFRESH_TOKEN"
+          payload=$(mktemp)
+          trap 'unlink "$payload"' EXIT
+          python3 - "$payload" <<'PYTHON'
+          from concurrent.futures import ThreadPoolExecutor
+          import json, subprocess, sys
+          from pathlib import Path
+          def load(category):
+              url = 'https://globalbunjang.com/category/' + category
+              page = subprocess.check_output(['curl', '-fsSL', '--proto', '=https',
+                                               '--max-time', '15', '--max-filesize', '900000', url])
+              return category, page.decode('utf-8')
+          ids = ['910100001', '910200001', '910400001', '910500001', '910800001']
+          with ThreadPoolExecutor(max_workers=3) as pool:
+              Path(sys.argv[1]).write_text(json.dumps(dict(pool.map(load, ids)), ensure_ascii=False))
+          PYTHON
           curl --fail-with-body --silent --show-error --proto '=https' --max-time 30 \
             --request POST --header "Authorization: Bearer $REFRESH_TOKEN" \
-            "${REFRESH_URL%/api/refresh-prices}/api/refresh-local?type=bunjang"
+            --data-binary "@$payload" "${REFRESH_URL%/api/refresh-prices}/api/refresh-local?type=bunjang"
